@@ -1,286 +1,173 @@
-# swimming-detection
-<div align="center">
+# 🏊 SwimFed — Privacy-Preserving Swimming Injury Risk Detection
 
-# Swimmer Injury Pattern Detection System
+![Python](https://img.shields.io/badge/Python-3776AB?logo=python&logoColor=white)
+![Computer Vision](https://img.shields.io/badge/Computer%20Vision-YOLOv11-blue)
+![Federated Learning](https://img.shields.io/badge/Federated%20Learning-FedAvg-green)
+![Deep Learning](https://img.shields.io/badge/Deep%20Learning-1D%20CNN-orange)
+![Research](https://img.shields.io/badge/Research-Proof%20of%20Concept-purple)
+![Grade](https://img.shields.io/badge/Thesis%20Grade-A%2B-success)
 
+## 📌 Project Overview
 
->  This system identifies movement patterns linked to higher injury rates in swimmers.
-> It does **not** diagnose injury — it flags patterns that warrant attention from a coach or physiotherapist.
+**SwimFed** is an AI-powered, privacy-preserving framework designed to identify swimming movement patterns associated with elevated injury risk through computer vision, biomechanical analysis, and federated learning.
 
-</div>
+The system analyzes front-view breaststroke and butterfly swimming videos, extracts upper-body biomechanical features, and flags potentially risky movement patterns for coaches to review. Federated learning enables collaborative model training without centralizing raw athlete videos.
 
----
+Developed as a graduation thesis at the **German University in Cairo (GUC)**, this research received an **A+**.
 
-## Overview
+**Thesis title:** Learning What Matters: The Evolution of Feature Learning in Federated Systems
 
-An end-to-end AI pipeline that analyzes front-view swimming videos and automatically detects biomechanical risk patterns in swimmers. The system processes raw video footage, detects stroke type, extracts anatomical keypoints, and flags asymmetry patterns for coach review.
+## 🎯 Motivation
 
-The core contribution of this work is a **domain-specific fine-tuned keypoint detection model** trained on real swimming footage captured at an outdoor pool facility in Cairo, Egypt — achieving **99%+ mAP** compared to ~16% detection rate from generic pre-trained baselines.
+Competitive swimmers are exposed to repetitive biomechanical loading that can contribute to overuse injuries. Continuous movement assessment is challenging because it requires substantial time and expert observation.
 
----
+Having been a competitive swimmer for nearly ten years before an injury forced me to stop, I developed SwimFed to explore how AI could assist coaches in identifying potentially risky movement patterns while preserving athlete data privacy.
 
-## System Architecture
+## ✨ Key Contributions
 
-```
-Raw Swimming Video (Front View)
-          │
-          ▼
-┌─────────────────────────────────────────┐
-│  STAGE 1 · Video Preprocessing          │
-│  swimmer_preprocess_v4.py               │
-│  ├─ Resize to 720p (aspect-ratio safe)  │
-│  ├─ Lucas-Kanade optical flow stab.     │
-│  ├─ CLAHE contrast normalization        │
-│  ├─ TELEA inpainting (glare removal)    │
-│  └─ Gamma correction (shadow lift)      │
-└─────────────────────────────────────────┘
-          │
-          ▼
-┌─────────────────────────────────────────┐
-│  STAGE 2 · Stroke Detection             │
-│  stroke_detection_cnn.py               │
-│  ├─ Samples 100 frames (middle 80%)    │
-│  ├─ Runs both Roboflow models          │
-│  ├─ Compares average confidence        │
-│  └─ Output: breaststroke / butterfly   │
-└─────────────────────────────────────────┘
-          │
-          ▼
-┌─────────────────────────────────────────┐  ◄── ★ CORE CONTRIBUTION
-│  STAGE 3 · Pose Estimation              │
-│  pose_estimation.py                     │
-│  ├─ Domain-specific fine-tuned model   │
-│  ├─ Extracts 7 keypoints per frame     │
-│  ├─ Bbox + geometric validation        │
-│  ├─ Left/right keypoint correction     │
-│  └─ Output: x,y + confidence scores    │
-└─────────────────────────────────────────┘
-          │
-          ▼
-┌─────────────────────────────────────────┐
-│  STAGE 4 · Visualization                │
-│  visualization.py                       │
-│  ├─ Green halo = confident joint    │
-│  ├─ Grey dot = occluded joint       │
-│  ├─ ─── Black lines = skeleton         │
-│  └─ Saves annotated frames to Drive    │
-└─────────────────────────────────────────┘
-          │
-          ▼
-┌─────────────────────────────────────────┐
-│  STAGE 5 · Injury Detection (FL + CNN)  │
-│  injury_detection_fl.py                 │
-│  ├─ Federated Learning (fog nodes)      │
-│  ├─ CNN processes keypoint sequences   │
-│  ├─ Flags: asymmetry, tilt, symmetry   │
-│  └─ Generates coach report             │
-└─────────────────────────────────────────┘
+- Designed and implemented an end-to-end swimming video analysis pipeline.
+- Created a custom dataset of 20 real-world swimming videos and manually annotated over 400 frames.
+- Fine-tuned stroke-specific YOLOv11 keypoint detection models using Roboflow.
+- Developed a biomechanical feature extraction pipeline producing 53 features per frame.
+- Implemented a threshold-based risk labeling mechanism.
+- Developed a federated 1D-CNN classifier using swimmer-level clients and FedAvg aggregation.
+- Investigated hierarchical federated learning and synthetic-to-real transfer using SwimXYZ.
+- Evaluated model performance and practical limitations under challenging swimming environments.
+
+## ⚙️ System Architecture
+
+```mermaid
+flowchart TD
+    A[Swimming Video] --> B[Video Preprocessing]
+    B --> C[Stroke Identification]
+    C --> D{Swimming Stroke}
+    D -->|Breaststroke| E[Breaststroke YOLOv11 Model]
+    D -->|Butterfly| F[Butterfly YOLOv11 Model]
+    E --> G[Upper-Body Keypoint Detection]
+    F --> G
+    G --> H[Biomechanical Feature Extraction]
+    H --> I[Phase 1: Rule-Based Risk Labeling]
+    I --> J[Phase 2: Federated Learning]
+    J --> K[Safe or Risky Pattern Classification]
+    K --> L[Coach Review]
 ```
 
----
+### 1. Video Preprocessing
 
-## The Fine-Tuned Model — Core Contribution
+Swimming videos are processed to improve visual quality and reduce environmental interference through frame extraction, video stabilization, contrast normalization, glare reduction, and shadow correction.
 
-### Why Fine-Tuning Was Necessary
+### 2. Stroke Identification
 
-Generic models trained on the COCO dataset achieve only **~16% swimmer detection** on front-view pool footage due to:
+A Roboflow-based workflow identifies whether the swimmer is performing breaststroke or butterfly, enabling the selection of the appropriate stroke-specific keypoint detection model.
 
-- Water surface reflections and refractions
-- Partial body submersion (joints underwater)
-- Swimming-specific body positions absent from COCO
-- Outdoor pool background complexity
+### 3. Keypoint Detection
 
-The fine-tuned models achieve **99%+ detection** on the same footage.
+Fine-tuned YOLOv11 models detect seven upper-body landmarks:
 
----
+- Head
+- Left and right shoulders
+- Left and right elbows
+- Left and right wrists
 
-### Model Performance
+### 4. Biomechanical Feature Extraction
 
-| Metric | Breaststroke Model | Butterfly Model |
-|:---|:---:|:---:|
-| **Architecture** | Roboflow 3.0 Accurate | YOLOv11 Small |
-| **Base Weights** | COCO-pose pretrained | COCO-pose pretrained |
-| **Training Frames** | 240 annotated | 213 annotated |
-| **mAP@50** | **99.0%** | **99.5%** |
-| **Precision** | **94.1%** | **99.3%** |
-| **Recall** | **100%** | **100%** |
-| **F1 Score** | **97.0%** | **99.7%** |
-| **Model ID** | `swimmer-breaststroke-front1/2` | `swimmer-butterfly-front1/4` |
+The detected landmarks are used to construct 53 per-frame features, including joint angles, shoulder asymmetry, shoulder alignment, trunk inclination, elbow angle differences, upper-arm orientations, and wrist position differences.
 
----
+### 5. Phase 1 — Rule-Based Risk Labeling
 
-### Keypoint Schema — 7 Upper-Body Joints
+Biomechanical features are evaluated against predefined thresholds to assign low-, medium-, or high-risk movement labels. For the high-risk-only binary classification configuration, high-risk frames are mapped to the risky class, while low- and medium-risk frames are mapped to the safe class.
 
-```
-              head
-             /    \
-   left_shoulder──right_shoulder
-         |                |
-    left_elbow       right_elbow
-         |                |
-    left_wrist       right_wrist
+### 6. Phase 2 — Federated Learning
+
+A 1D Convolutional Neural Network learns temporal patterns from sequences of left and right shoulder and elbow angles. Individual swimmers are represented as federated clients. Models are trained locally, and model updates are aggregated using sample-weighted Federated Averaging (FedAvg).
+
+```mermaid
+flowchart TD
+    S[Global 1D-CNN Model] --> A[Swimmer Client 1]
+    S --> B[Swimmer Client 2]
+    S --> C[Swimmer Client N]
+    A --> D[Local Model Updates]
+    B --> D
+    C --> D
+    D --> E[Weighted FedAvg Aggregation]
+    E --> S
 ```
 
-> Hip and knee keypoints excluded — consistently submerged below the waterline in front-view recordings.
+## 📂 Custom Dataset
 
----
+Due to the lack of a suitable annotated real-world dataset for the intended task, a custom swimming dataset was developed.
 
-### Generic vs Fine-Tuned — Direct Comparison
+| Dataset characteristic | Description |
+|---|---|
+| Real-world swimming videos | 20 |
+| Manually annotated frames | 400+ |
+| Swimming strokes | Breaststroke and butterfly |
+| Camera perspective | Front view |
+| Upper-body keypoints | 7 |
+| Extracted features per frame | 53 |
+| Annotation platform | Roboflow |
 
-| Metric | Generic COCO Model | Fine-Tuned (Ours) |
-|:---|:---:|:---:|
-| Swimmer detection rate | ~16% | **~99%** |
-| Pool environment | Unseen | Trained on |
-| Occluded joint handling | Random guessing | Learned from labels |
-| False detections | High | Minimal |
-| mAP@50 | N/A (fails to detect) | **99.0–99.5%** |
-| Keypoints / detected frame | Unreliable | **7 / 7 (100%)** |
+## 📊 Experimental Results
 
----
+### Stroke-Specific Keypoint Detection
 
-## Dataset
+| Stroke | Precision | Recall | F1-score | mAP@50 |
+|---|---:|---:|---:|---:|
+| Breaststroke | 94.1% | 100.0% | 97.0% | 99.0% |
+| Butterfly | 92.5% | 99.3% | 95.8% | 98.7% |
 
-```
-Dataset/
-├── Video/
-│   ├── Front view/
-│   │   ├── old/                  ← 12 videos (4 per stroke)
-│   │   ├── new/                  ← 17 videos (5-6 per stroke)
-│   │   └── test/
-│   │       ├── breaststroke/     ← 5 test videos
-│   │       └── butterfly/        ← 3 test videos
-│   └── processed_frames_v4/      ← 5,781 preprocessed frames
-│       ├── old/
-│       └── new/
-```
+### Federated Risk Classification
 
-| Stroke | Training Videos | Test Videos | Annotated Frames |
-|:---|:---:|:---:|:---:|
-| Breaststroke | 10 | 5 | ~2,188 |
-| Butterfly | 9 | 3 | ~1,496 |
-| **Total** | **19** | **8** | **~5,781** |
+One federated learning experiment included 217 temporal sequences distributed across five swimmer clients, comprising 114 safe and 103 risky labeled sequences.
 
-**Recording details:**
-- Location: Outdoor pool facility, Cairo, Egypt
-- Frame rate: 57–60 fps
-- Resolution: Up to 1080p
-- Annotation: Manual keypoint labeling in Roboflow
-  - Visible joints → precise placement
-  - Underwater joints → marked as occluded
-  - Empty frames → null samples
+In a later evaluation, the classifier correctly classified approximately three-quarters of the test samples. These results demonstrate preliminary feasibility rather than clinical validation.
 
----
+## 🔬 Initial Research — SwimXYZ
 
-## Preprocessing Pipeline
+The initial research stage explored synthetic swimming data using the SwimXYZ dataset and a three-level hierarchical federated learning architecture.
 
-| Step | Method | Parameters | Purpose |
-|:---|:---|:---|:---|
-| Resize | Aspect-ratio scaling | MAX_DIM = 720px | RAM efficiency |
-| Stabilization | Lucas-Kanade optical flow | smooth_radius = 15 | Remove camera shake |
-| Contrast | CLAHE on LAB L-channel | clip = 2.5, tile = 8×8 | Fix pool lighting |
-| Glare removal | TELEA inpainting | threshold τ = 250 | Remove sun reflections |
-| Shadow lift | Gamma correction | γ = 1.6, dark_thresh = 60 | Lift shadow areas |
+The architecture used FedProx at the intermediate aggregation level and FedAvg at the global aggregation level. Multiple machine learning and deep learning architectures were investigated.
 
----
+| Model | Accuracy | ROC-AUC |
+|---|---:|---:|
+| Random Forest | 97.1% | 0.9923 |
+| Hierarchical FL — 1D-CNN | 82.3% | 0.9205 |
+| Hierarchical FL — 2D-CNN | 80.2% | 0.9058 |
+| Logistic Regression | 77.1% | 0.8745 |
 
-## Results
+These results were obtained using synthetic data and heuristic labels. They are not directly comparable with the real-world SwimFed results.
 
-### Stroke Detection Accuracy
+Transfer to real swimming videos proved challenging due to domain differences, including reflections, splashes, lighting variations, partial submersion, and feature mismatches. These limitations motivated the development of the custom real-world dataset and revised pipeline.
 
-| Method | Accuracy | Breaststroke | Butterfly | Notes |
-|:---|:---:|:---:|:---:|:---|
-| MobileNetV2 CNN | 58.9% | 100% | 0% | Class bias — always predicts breaststroke |
-| **Roboflow Confidence (Ours)** | **100%** | **100%** | **100%** | 8/8 test videos correct |
+## 🛠️ Technologies
 
-### Pose Estimation Results
+| Category | Technologies and methods |
+|---|---|
+| Programming | Python |
+| Computer vision | OpenCV, YOLOv11 |
+| Deep learning | TensorFlow, Keras, 1D-CNN |
+| Machine learning | Scikit-learn |
+| Data processing | NumPy, Pandas |
+| Annotation and model training | Roboflow |
+| Federated learning | FedAvg, FedProx, hierarchical FL |
+| Experimentation | Google Colab, Jupyter Notebook |
+| Evaluation | Precision, recall, F1-score, mAP, ROC-AUC |
 
-| Video | Stroke | Detection Rate | Avg Confidence | Shoulder Asymmetry |
-|:---|:---|:---:|:---:|:---:|
-| breaststroke_S05 | Breaststroke | 18.0% | 0.773 | 1.1px |
-| breaststroke_S06 | Breaststroke | 24.0% | 0.757 | 1.8px |
-| breaststroke_S07 | Breaststroke | 25.0% | 0.746 | 1.8px |
-| breaststroke_S08 | Breaststroke | 21.0% | 0.737 | 2.2px |
-| breaststroke_S09 | Breaststroke | 23.0% | 0.711 | 1.3px |
-| butterfly_S07 | Butterfly | 27.3% | 0.692 | 1.6px |
-| butterfly_S08 | Butterfly | 8.3% | 0.705 | 1.6px |
-| butterfly_S09 | Butterfly | 18.0% | 0.676 | 1.2px |
-| **Average** | — | **20.6%** | **0.725** | **1.6px** |
+## 🚀 Future Work
 
----
+- Expand the dataset across more swimmers and recording environments.
+- Extend the system to additional swimming strokes and camera perspectives.
+- Improve robustness against occlusion and water reflections.
+- Evaluate generalization to previously unseen swimmers.
+- Validate biomechanical risk thresholds with domain experts.
+- Investigate stronger privacy mechanisms and real-time coach feedback.
 
-## How to Run
+## ⚠️ Research Scope
 
-### Requirements
+SwimFed is a research proof of concept intended to flag potentially risky biomechanical patterns for coach review. It does not diagnose injuries or establish an athlete's clinical injury risk. Raw data locality in federated learning does not by itself guarantee complete privacy.
 
-```
-Python 3.12
-Google Colab (recommended)
-Google Drive (for storage)
-Roboflow account (for model API)
-```
+## 🎓 Acknowledgments
 
-### Installation
+Developed as a graduation thesis at the German University in Cairo (GUC).
 
-```bash
-pip install requests numpy tqdm opencv-python-headless
-```
-
-### Step-by-Step
-
-```bash
-# Step 1 — Preprocess videos
-# Run swimmer_preprocess_v4.py in Colab
-# → Saves 5,781 frames to Drive
-
-# Step 2 — Detect stroke type
-# Run stroke_detection_cnn.py
-# → Outputs: stroke_detection_results.json
-
-# Step 3 — Extract keypoints
-# Run pose_estimation.py
-# → Outputs: pose_estimation_results.json
-
-# Step 4 — Visualize results
-# Run visualization.py
-# → Saves annotated frames to Drive: Models/visualizations/
-
-# Step 5 — Injury detection
-# Run injury_detection_fl.py
-# → Outputs: coach report with flagged patterns
-```
-
----
-
-## File Structure
-
-```
-project/
-├── swimmer_preprocess_v4.py      # Video preprocessing pipeline
-├── stroke_detection_cnn.py       # Stroke type detection
-├── pose_estimation.py            # Keypoint extraction (fine-tuned model)
-├── visualization.py              # Skeleton visualization
-├── injury_detection_fl.py        # FL + CNN injury detection
-├── main_pipeline.py              # Full pipeline runner
-└── README.md                     # This file
-```
-
----
-
-## Limitations
-
-| # | Limitation | Details |
-|:---|:---|:---|
-| 1 | **Camera distance** | Detection drops when swimmer occupies <5% of frame area |
-| 2| **Close-range errors** | Keypoint placement degrades when swimmer fills >15% of frame |
-| 3| **White equipment** | White caps confused with glare — threshold raised to τ=250 |
-
----
-
-
-
-<div align="center">
-
-*This system identifies movement patterns linked to higher injury rates in swimmers.*
-*It does not diagnose injury. Always consult a qualified coach or physiotherapist.*
-
-</div>
+Special thanks to **Prof. Dr. Mohammed A-M Salem** for his supervision and **Eng. Dinah Waref** for her mentorship throughout the research.
